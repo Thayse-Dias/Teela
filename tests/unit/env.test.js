@@ -68,6 +68,7 @@ describe('loadEnv', () => {
     expect(env.sessionTtlMinutes).toBe(120);
     expect(env.rateLimit.max).toBe(20);
   });
+<<<<<<< HEAD
 
   it('o painel só liga quando existe ADMIN_SESSION_SECRET', () => {
     expect(loadEnv(OBRIGATORIAS).admin.enabled).toBe(false);
@@ -89,4 +90,6 @@ describe('loadEnv', () => {
     });
     expect(env.admin.secureCookie).toBe(true);
   });
+=======
+>>>>>>> origin/main
 });
