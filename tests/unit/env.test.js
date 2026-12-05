@@ -1,0 +1,71 @@
+import { describe, it, expect } from 'vitest';
+import { loadEnv } from '../../src/config/env.js';
+
+const OBRIGATORIAS = {
+  OPENAI_API_KEY: 'sk-teste',
+  DATABASE_URL: 'postgres://teste',
+  WHATSAPP_VERIFY_TOKEN: 'token',
+  WHATSAPP_APP_SECRET: 'segredo',
+};
+
+describe('loadEnv', () => {
+  it('falha informando quais variáveis estão ausentes', () => {
+    expect(() => loadEnv({})).toThrow(/OPENAI_API_KEY, DATABASE_URL, WHATSAPP_VERIFY_TOKEN, WHATSAPP_APP_SECRET/);
+  });
+
+  it('falha se faltar só uma', () => {
+    const { WHATSAPP_APP_SECRET, ...semSegredo } = OBRIGATORIAS;
+    expect(() => loadEnv(semSegredo)).toThrow(/WHATSAPP_APP_SECRET/);
+  });
+
+  it('aplica valores padrão quando só as obrigatórias são informadas', () => {
+    const env = loadEnv(OBRIGATORIAS);
+    expect(env.port).toBe(3000);
+    expect(env.nodeEnv).toBe('development');
+    expect(env.logLevel).toBe('info');
+    expect(env.openai.model).toBe('gpt-4o-mini');
+    expect(env.whatsapp.verifyToken).toBe('token');
+    expect(env.database.ssl).toBe(false);
+    expect(env.sessionTtlMinutes).toBe(120);
+    expect(env.rateLimit).toEqual({ max: 20, windowSeconds: 600 });
+  });
+
+  it('ativa o SSL do banco quando DATABASE_SSL=true', () => {
+    expect(loadEnv({ ...OBRIGATORIAS, DATABASE_SSL: 'true' }).database.ssl).toBe(true);
+    expect(loadEnv({ ...OBRIGATORIAS, DATABASE_SSL: 'false' }).database.ssl).toBe(false);
+  });
+
+  it('respeita os valores informados', () => {
+    const env = loadEnv({ ...OBRIGATORIAS, PORT: '4000', OPENAI_MODEL: 'outro-modelo' });
+    expect(env.port).toBe(4000);
+    expect(env.openai.model).toBe('outro-modelo');
+  });
+
+  it('sem credenciais do WhatsApp, entra em modo simulado', () => {
+    expect(loadEnv(OBRIGATORIAS).whatsapp.simulated).toBe(true);
+    const comUm = loadEnv({ ...OBRIGATORIAS, WHATSAPP_ACCESS_TOKEN: 'tok' });
+    expect(comUm.whatsapp.simulated).toBe(true); // precisa dos dois
+  });
+
+  it('com token e ID do número, o envio é de verdade', () => {
+    const env = loadEnv({ ...OBRIGATORIAS, WHATSAPP_ACCESS_TOKEN: 'tok', WHATSAPP_PHONE_NUMBER_ID: '123' });
+    expect(env.whatsapp.simulated).toBe(false);
+    expect(env.whatsapp.apiVersion).toBe('v22.0');
+  });
+
+  it('em produção, exige as credenciais do WhatsApp (nada de modo simulado em produção)', () => {
+    expect(() => loadEnv({ ...OBRIGATORIAS, NODE_ENV: 'production' })).toThrow(/WHATSAPP_ACCESS_TOKEN, WHATSAPP_PHONE_NUMBER_ID/);
+  });
+
+  it('guarda só os dígitos do contato humano', () => {
+    const env = loadEnv({ ...OBRIGATORIAS, HUMAN_CONTACT_NUMBER: '+55 (82) 98888-7777' });
+    expect(env.human.number).toBe('5582988887777');
+    expect(loadEnv(OBRIGATORIAS).human.number).toBeNull();
+  });
+
+  it('valores numéricos inválidos voltam ao padrão', () => {
+    const env = loadEnv({ ...OBRIGATORIAS, SESSION_TTL_MINUTES: 'abc', RATE_LIMIT_MAX: '-5' });
+    expect(env.sessionTtlMinutes).toBe(120);
+    expect(env.rateLimit.max).toBe(20);
+  });
+});
