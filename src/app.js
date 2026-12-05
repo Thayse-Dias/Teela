@@ -2,12 +2,15 @@ import express from 'express';
 import { createWebhookController } from './controllers/webhook.controller.js';
 import { createWebhookRouter } from './routes/webhook.routes.js';
 
-export function createApp({ env, logger, repo, onMessage }) {
+export function createApp({ env, logger, repo, onMessage, adminRouter = null }) {
   const app = express();
   app.disable('x-powered-by');
 
   const webhook = createWebhookController({ env, logger, onMessage });
   app.use('/webhook', createWebhookRouter(webhook));
+
+  // Painel administrativo (Passo 9): só existe se estiver configurado
+  if (adminRouter) app.use('/admin', adminRouter);
 
   // "Estou vivo?" Agora também confere se o banco responde.
   app.get('/health', async (_req, res) => {
@@ -26,6 +29,7 @@ export function createApp({ env, logger, repo, onMessage }) {
   // erro inesperado: registra e responde sem expor detalhes
   // eslint-disable-next-line no-unused-vars
   app.use((err, _req, res, _next) => {
+    if (err.type === 'entity.parse.failed') return res.status(400).json({ error: { code: 'json_invalido', message: 'Corpo da requisição inválido.' } });
     logger.error({ err }, 'Erro não tratado');
     res.status(500).json({ error: 'erro_interno' });
   });

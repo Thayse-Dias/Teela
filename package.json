@@ -12,6 +12,7 @@
     "db:migrate": "node scripts/migrate.js",
     "db:smoke": "node scripts/smoke-db.js",
     "ai:test": "node scripts/test-openai.js",
+    "admin:create": "node scripts/create-admin.js",
     "test": "vitest run",
     "test:coverage": "vitest run --coverage"
   },

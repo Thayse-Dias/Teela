@@ -10,6 +10,9 @@ import { createMessageIntake } from './services/message-intake.js';
 import { createToolExecutor } from './services/agent-tools.js';
 import { createAiService } from './services/ai.service.js';
 import { createConversationService } from './services/conversation.service.js';
+import { createAdminRepository } from './repositories/admin.repository.js';
+import { createAdminAuthService } from './services/admin-auth.service.js';
+import { createAdminRouter } from './routes/admin.routes.js';
 import { createApp } from './app.js';
 
 const env = loadEnv();
@@ -25,8 +28,17 @@ const ai = createAiService({ client: createOpenAIClient(env), env, executor, log
 const rateLimiter = createRateLimiter({ max: env.rateLimit.max, windowSeconds: env.rateLimit.windowSeconds });
 const conversation = createConversationService({ repo, ai, whatsapp, intake, env, logger, rateLimiter });
 
+// Painel administrativo: só é ligado se ADMIN_SESSION_SECRET estiver no .env
+let adminRouter = null;
+if (env.admin.enabled) {
+  const adminRepo = createAdminRepository(pool);
+  adminRouter = createAdminRouter({ env, adminRepo, authService: createAdminAuthService({ adminRepo }), logger });
+} else {
+  logger.info('Painel administrativo desligado (defina ADMIN_SESSION_SECRET no .env para ligar)');
+}
+
 // Toda mensagem válida que chega pelo webhook vai para a conversa
-const app = createApp({ env, logger, repo, onMessage: conversation.handleMessage });
+const app = createApp({ env, logger, repo, onMessage: conversation.handleMessage, adminRouter });
 
 const server = app.listen(env.port, () => {
   logger.info(

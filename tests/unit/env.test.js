@@ -68,4 +68,25 @@ describe('loadEnv', () => {
     expect(env.sessionTtlMinutes).toBe(120);
     expect(env.rateLimit.max).toBe(20);
   });
+
+  it('o painel só liga quando existe ADMIN_SESSION_SECRET', () => {
+    expect(loadEnv(OBRIGATORIAS).admin.enabled).toBe(false);
+    const env = loadEnv({ ...OBRIGATORIAS, ADMIN_SESSION_SECRET: 'a'.repeat(40) });
+    expect(env.admin).toMatchObject({ enabled: true, sessionHours: 8, secureCookie: false });
+  });
+
+  it('recusa um segredo do painel curto demais', () => {
+    expect(() => loadEnv({ ...OBRIGATORIAS, ADMIN_SESSION_SECRET: 'curto' })).toThrow(/32 caracteres/);
+  });
+
+  it('em produção o cookie do painel é "Secure" por padrão', () => {
+    const env = loadEnv({
+      ...OBRIGATORIAS,
+      NODE_ENV: 'production',
+      WHATSAPP_ACCESS_TOKEN: 't',
+      WHATSAPP_PHONE_NUMBER_ID: '1',
+      ADMIN_SESSION_SECRET: 'a'.repeat(40),
+    });
+    expect(env.admin.secureCookie).toBe(true);
+  });
 });
