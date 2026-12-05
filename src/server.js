@@ -1,0 +1,59 @@
+import 'dotenv/config';
+import { loadEnv } from './config/env.js';
+import { createPool } from './config/database.js';
+import { createOpenAIClient } from './config/openai.js';
+import { createLogger } from './utils/logger.js';
+import { createRateLimiter } from './utils/rate-limiter.js';
+import { createRepository } from './repositories/pg.repository.js';
+import { createWhatsAppService } from './services/whatsapp.service.js';
+import { createMessageIntake } from './services/message-intake.js';
+import { createToolExecutor } from './services/agent-tools.js';
+import { createAiService } from './services/ai.service.js';
+import { createConversationService } from './services/conversation.service.js';
+import { createApp } from './app.js';
+
+const env = loadEnv();
+const logger = createLogger({ level: env.logLevel });
+const pool = createPool(env);
+const repo = createRepository(pool);
+
+// Montagem das peças (cada uma recebe o que precisa; nenhuma conhece as outras por dentro)
+const whatsapp = createWhatsAppService({ env, logger });
+const intake = createMessageIntake({ repo, logger });
+const executor = createToolExecutor({ repo, logger });
+const ai = createAiService({ client: createOpenAIClient(env), env, executor, logger });
+const rateLimiter = createRateLimiter({ max: env.rateLimit.max, windowSeconds: env.rateLimit.windowSeconds });
+const conversation = createConversationService({ repo, ai, whatsapp, intake, env, logger, rateLimiter });
+
+// Toda mensagem válida que chega pelo webhook vai para a conversa
+const app = createApp({ env, logger, repo, onMessage: conversation.handleMessage });
+
+const server = app.listen(env.port, () => {
+  logger.info(
+    { port: env.port, env: env.nodeEnv, whatsappSimulado: env.whatsapp.simulated, modelo: env.openai.model },
+    'Teela iniciada',
+  );
+  if (env.whatsapp.simulated) {
+    logger.warn('WhatsApp em MODO SIMULADO: as respostas aparecem no terminal e NÃO são enviadas de verdade');
+  }
+});
+
+// Desligamento educado: termina o que está em andamento e fecha as conexões com o banco
+async function desligar(sinal) {
+  logger.info({ sinal }, 'Desligando…');
+  server.close(async () => {
+    await app.locals.drain();
+    await pool.end();
+    process.exit(0);
+  });
+  setTimeout(() => process.exit(1), 15_000).unref(); // se travar, força o encerramento
+}
+process.on('SIGINT', () => desligar('SIGINT'));
+process.on('SIGTERM', () => desligar('SIGTERM'));
+
+// Se algo inesperado acontecer, registramos antes de falhar
+process.on('unhandledRejection', (err) => logger.error({ err }, 'Promessa rejeitada sem tratamento'));
+process.on('uncaughtException', (err) => {
+  logger.fatal({ err }, 'Erro inesperado; encerrando');
+  process.exit(1);
+});

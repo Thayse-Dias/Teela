@@ -1,0 +1,38 @@
+{
+  "name": "teela",
+  "version": "1.0.0",
+  "description": "Assistente Inteligente de Gestão de Manutenção",
+  "main": "src/server.js",
+  "type": "module",
+  "scripts": {
+    "dev": "node --watch src/server.js",
+    "start": "node src/server.js",
+    "simulate": "node scripts/simulate-message.js",
+    "db:test": "node scripts/test-db.js",
+    "db:migrate": "node scripts/migrate.js",
+    "db:smoke": "node scripts/smoke-db.js",
+    "ai:test": "node scripts/test-openai.js",
+    "test": "vitest run",
+    "test:coverage": "vitest run --coverage"
+  },
+  "keywords": [
+    "inteligencia-artificial",
+    "manutencao",
+    "whatsapp",
+    "automacao"
+  ],
+  "author": "Thayse Dias",
+  "license": "MIT",
+  "dependencies": {
+    "dotenv": "^18.0.10",
+    "express": "^5.3.0",
+    "openai": "^7.68.0",
+    "pg": "^8.23.1",
+    "pino": "^10.4.0"
+  },
+  "devDependencies": {
+    "@vitest/coverage-v8": "^5.1.2",
+    "supertest": "^7.3.2",
+    "vitest": "^5.1.2"
+  }
+}
