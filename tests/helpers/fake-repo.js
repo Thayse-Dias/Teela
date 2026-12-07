@@ -34,6 +34,14 @@ export function criarRepoEmMemoria({ falharAoGravar = false } = {}) {
       }
       return { id: sessao.id };
     },
+    async getDraft(idSessao) {
+      return estado.sessoes.find((x) => x.id === idSessao)?.rascunho ?? null;
+    },
+    async saveDraft(idSessao, rascunho) {
+      checar('saveDraft');
+      const sessao = estado.sessoes.find((x) => x.id === idSessao);
+      if (sessao) sessao.rascunho = rascunho;
+    },
     async closeSession(id) {
       const sessao = estado.sessoes.find((s) => s.id === id);
       if (sessao) sessao.encerrada = true;

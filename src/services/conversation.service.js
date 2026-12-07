@@ -1,6 +1,7 @@
 import { detectEmergency, buildSafetyMessage } from './safety.service.js';
-import { formatConfirmation } from './ticket.service.js';
+import { formatConfirmation, formatDraftPrompt, registrarChamado } from './ticket.service.js';
 import { guardModelText } from './guard.service.js';
+import { isConfirmation, isRejection } from '../utils/confirmation.js';
 import { createKeyedQueue } from '../utils/keyed-queue.js';
 
 const MENSAGENS_DE_HISTORICO = 12; // quantas mensagens anteriores a IA recebe
@@ -8,10 +9,10 @@ const MENSAGENS_DE_HISTORICO = 12; // quantas mensagens anteriores a IA recebe
 /**
  * A CONVERSA: o caminho completo de uma mensagem, do recebimento à resposta.
  *
- *   mensagem repetida? → muitas mensagens? → EMERGÊNCIA? → histórico → IA → resposta conferida → envio
+ *   repetida? → muitas mensagens? → EMERGÊNCIA? → aguardando confirmação? → histórico → IA → resposta conferida → envio
  *
- * Regra de ouro: a confirmação com o protocolo é montada pelo SISTEMA, só depois de o chamado ter sido
- * gravado no banco. O texto que a IA escreve nunca "prova" que algo foi registrado.
+ * Regra de ouro: o protocolo só existe depois de o chamado ter sido gravado no banco, e a mensagem com o
+ * protocolo é montada pelo SISTEMA. O texto que a IA escreve nunca "prova" que algo foi registrado.
  */
 export function createConversationService({ repo, ai, whatsapp, intake, env, logger, rateLimiter }) {
   const fila = createKeyedQueue();
@@ -20,13 +21,16 @@ export function createConversationService({ repo, ai, whatsapp, intake, env, log
   const MSG = {
     instabilidade: `Desculpe, estou com uma instabilidade no momento e não consegui processar sua mensagem. Tente novamente em alguns minutos. Se for urgente, fale com ${contato}.`,
     muitasMensagens: 'Recebi muitas mensagens em pouco tempo. Aguarde alguns minutos e continue, por favor.',
-    falhaAoGravar: `Não consegui registrar o chamado agora por uma falha temporária: *nenhum protocolo foi gerado*. Tente novamente em alguns minutos ou fale com ${contato}.`,
+    falhaAoGravar: `Não consegui registrar o chamado agora por uma falha temporária: *nenhum protocolo foi gerado*. Responda *sim* para tentar de novo ou fale com ${contato}.`,
+    corrigir: 'Tudo bem, não registrei nada. O que devo corrigir: o local, o equipamento ou o problema?',
   };
 
-  /** Decide o texto que será enviado. */
+  /** Decide o texto que será enviado depois de a IA trabalhar. */
   function comporResposta({ text, turn, excedeu }) {
-    // Chamado gravado: a confirmação é do SISTEMA (com o protocolo verdadeiro), não da IA.
+    // Chamado gravado: a mensagem é do SISTEMA (com o protocolo verdadeiro), não da IA.
     if (turn.tickets.length > 0) return turn.tickets.map(formatConfirmation).join('\n\n');
+    // Dados entendidos, aguardando o "sim" da pessoa: a pergunta também é do SISTEMA.
+    if (turn.rascunho) return formatDraftPrompt(turn.rascunho);
     if (turn.falhaPersistencia) return MSG.falhaAoGravar;
     if (excedeu) return MSG.instabilidade;
 
@@ -34,6 +38,13 @@ export function createConversationService({ repo, ai, whatsapp, intake, env, log
     const conferido = guardModelText(text, turn);
     if (conferido.replaced) logger.warn({ motivo: conferido.reason }, 'Texto da IA substituído pela barreira de segurança');
     return conferido.text;
+  }
+
+  /** Guarda a resposta no histórico e envia. */
+  async function responder(msg, sessao, resposta, extra = {}) {
+    await repo.addMessage(sessao.id, 'assistant', resposta).catch((err) => logger.error({ err }, 'Falha ao guardar a resposta'));
+    const envio = await whatsapp.sendText(msg.from, resposta);
+    return { status: 'respondida', entregue: envio.ok, chamados: 0, ...extra };
   }
 
   async function tratarEmergencia(msg, emergencia) {
@@ -88,6 +99,26 @@ export function createConversationService({ repo, ai, whatsapp, intake, env, log
     return { status: 'emergencia', protocolo: chamado?.protocol ?? null };
   }
 
+  /** A pessoa respondeu "sim" ao "Está correto?": agora sim, gravamos. */
+  async function confirmarRascunho(msg, sessao, rascunho) {
+    await repo.addMessage(sessao.id, 'user', msg.text);
+    try {
+      const r = await registrarChamado({ repo, phone: msg.from, dados: rascunho });
+      if (!r.ok) {
+        await repo.saveDraft(sessao.id, null);
+        return await responder(msg, sessao, MSG.corrigir);
+      }
+      // Gravado: encerra o rascunho e a conversa (a próxima mensagem começa um assunto novo)
+      await repo.saveDraft(sessao.id, null);
+      await repo.closeSession(sessao.id).catch(() => {});
+      return await responder(msg, sessao, formatConfirmation(r.chamado), { chamados: 1 });
+    } catch (err) {
+      // O banco falhou: o rascunho continua guardado, então outro "sim" tenta de novo
+      logger.error({ err }, 'Falha ao gravar o chamado confirmado');
+      return await responder(msg, sessao, MSG.falhaAoGravar);
+    }
+  }
+
   async function processar(msg) {
     // 1) Mensagem repetida? (a Meta pode reenviar)
     try {
@@ -106,12 +137,26 @@ export function createConversationService({ repo, ai, whatsapp, intake, env, log
     }
 
     try {
-      // 3) Emergência? Resolvida AQUI, antes (e sem depender) da IA
+      // 3) Emergência? Resolvida AQUI, antes (e sem depender) da IA, mesmo com uma confirmação pendente
       const emergencia = detectEmergency(msg.text);
       if (emergencia) return await tratarEmergencia(msg, emergencia);
 
-      // 4) Conversa normal: histórico + IA
       const sessao = await repo.getOrCreateSession(msg.from, env.sessionTtlMinutes);
+
+      // 4) Estamos esperando o "sim" desta pessoa?
+      const rascunho = await repo.getDraft(sessao.id);
+      if (rascunho) {
+        if (isConfirmation(msg.text)) return await confirmarRascunho(msg, sessao, rascunho);
+
+        // Qualquer outra resposta descarta o rascunho. Se a pessoa corrigiu algo, a IA refaz com o histórico.
+        await repo.saveDraft(sessao.id, null);
+        if (isRejection(msg.text)) {
+          await repo.addMessage(sessao.id, 'user', msg.text);
+          return await responder(msg, sessao, MSG.corrigir);
+        }
+      }
+
+      // 5) Conversa normal: histórico + IA
       const historico = await repo.getHistory(sessao.id, MENSAGENS_DE_HISTORICO);
       await repo.addMessage(sessao.id, 'user', msg.text);
 
@@ -124,16 +169,18 @@ export function createConversationService({ repo, ai, whatsapp, intake, env, log
         return { status: 'ia_indisponivel' };
       }
 
-      // 5) Resposta conferida pelo sistema
+      // 6) A IA entendeu os dados e o sistema vai pedir a confirmação: guardamos o rascunho
+      if (saida.turn.rascunho && saida.turn.tickets.length === 0) {
+        await repo.saveDraft(sessao.id, saida.turn.rascunho);
+      }
+
+      // 7) Resposta conferida pelo sistema
       const resposta = comporResposta(saida);
-      await repo.addMessage(sessao.id, 'assistant', resposta).catch((err) => logger.error({ err }, 'Falha ao guardar a resposta'));
 
       // Chamado aberto = assunto encerrado: a próxima mensagem começa uma conversa nova
       if (saida.turn.chamadosCriados > 0) await repo.closeSession(sessao.id).catch(() => {});
 
-      // 6) Envio
-      const envio = await whatsapp.sendText(msg.from, resposta);
-      return { status: 'respondida', entregue: envio.ok, chamados: saida.turn.chamadosCriados };
+      return await responder(msg, sessao, resposta, { chamados: saida.turn.chamadosCriados });
     } catch (err) {
       logger.error({ err }, 'Falha ao tratar a mensagem');
       await whatsapp.sendText(msg.from, MSG.instabilidade);

@@ -1,5 +1,5 @@
 import { CATEGORIES } from '../config/business-rules.js';
-import { extractProtocol, suggestPriority, validateTicketInput, ticketForAi } from './ticket.service.js';
+import { extractProtocol, registrarChamado, validateTicketInput, ticketForAi } from './ticket.service.js';
 
 /**
  * As "ferramentas" que a IA pode pedir para o sistema executar.
@@ -11,14 +11,14 @@ export const TOOL_DEFINITIONS = [
     type: 'function',
     name: 'abrir_chamado',
     description:
-      'Registra um chamado de manutenção. Chame SOMENTE quando a pessoa já informou local, equipamento e descrição. ' +
+      'Pede a abertura de um chamado de manutenção. Chame SOMENTE quando a pessoa já informou local, equipamento e descrição. ' +
       'Nunca preencha campos com suposições.',
     strict: true,
     parameters: {
       type: 'object',
       properties: {
         categoria: { type: 'string', enum: CATEGORIES, description: 'Categoria que melhor descreve a ocorrência.' },
-        local: { type: 'string', description: 'Local exato informado pela pessoa (ex.: "Sala de reuniões, 3º andar").' },
+        local: { type: 'string', description: 'Local exato informado pela pessoa (ex.: "Quarto 305", "Sala de reuniões, 3º andar").' },
         equipamento: { type: 'string', description: 'Equipamento ou item afetado (ex.: "ar-condicionado").' },
         descricao: { type: 'string', description: 'Descrição objetiva do problema, nas palavras da pessoa.' },
       },
@@ -30,7 +30,7 @@ export const TOOL_DEFINITIONS = [
     type: 'function',
     name: 'consultar_chamado',
     description:
-      'Consulta a situação de chamados da PRÓPRIA pessoa. Informe o protocolo (MNT-AAAA-NNNNNN) ou null para listar os últimos.',
+      'Consulta a situação de chamados da PRÓPRIA pessoa. Informe o protocolo (MNT-AAAA-NNNN) ou null para listar os últimos.',
     strict: true,
     parameters: {
       type: 'object',
@@ -48,6 +48,7 @@ export const TOOL_DEFINITIONS = [
 export function createTurnState() {
   return {
     tickets: [], // chamados que FORAM gravados nesta rodada
+    rascunho: null, // dados de um chamado aguardando a confirmação da pessoa (ainda NÃO gravado)
     protocolosConhecidos: new Set(), // protocolos verificados no banco
     consultouChamado: false,
     falhaPersistencia: false, // tentamos gravar e o banco falhou
@@ -61,8 +62,10 @@ export function createTurnState() {
  * Executa as ferramentas.
  * IMPORTANTE: o telefone da pessoa vem do CONTEXTO do servidor, nunca dos argumentos que a IA enviou.
  * Assim a IA não consegue abrir nem consultar chamados em nome de outra pessoa.
+ *
+ * confirmarAntes = true: "abrir_chamado" NÃO grava; guarda um rascunho e o sistema pergunta à pessoa "Está correto?".
  */
-export function createToolExecutor({ repo, logger }) {
+export function createToolExecutor({ repo, logger, confirmarAntes = false }) {
   const ferramentas = {
     async abrir_chamado(args, { phone, turn }) {
       const v = validateTicketInput(args);
@@ -75,15 +78,23 @@ export function createToolExecutor({ repo, logger }) {
         };
       }
 
+      if (confirmarAntes) {
+        turn.rascunho = v.value;
+        return {
+          ok: true,
+          aguardando_confirmacao: true,
+          instrucao: 'O chamado AINDA NÃO foi registrado. O sistema vai pedir a confirmação da pessoa; não escreva mais nada sobre isso.',
+        };
+      }
+
       // A IA pediu o mesmo chamado duas vezes na mesma rodada? Não duplica.
       const repetido = turn.tickets.find(
         (t) => t.location.toLowerCase() === v.value.local.toLowerCase() && t.equipment.toLowerCase() === v.value.equipamento.toLowerCase(),
       );
       if (repetido) return { ok: true, protocolo: repetido.protocol, ja_existia: true };
 
-      const { prioridade, motivo } = suggestPriority(v.value); // a prioridade vem das REGRAS, não da IA
       try {
-        const chamado = await repo.createTicket({ phone, ...v.value, prioridade, motivoPrioridade: motivo });
+        const { chamado } = await registrarChamado({ repo, phone, dados: v.value }); // prioridade pelas REGRAS, não pela IA
         turn.tickets.push(chamado);
         turn.protocolosConhecidos.add(chamado.protocol.toUpperCase());
         return { ok: true, protocolo: chamado.protocol, prioridade_sugerida: chamado.priority };
@@ -103,7 +114,7 @@ export function createToolExecutor({ repo, logger }) {
       if (args.protocolo) {
         const protocolo = extractProtocol(args.protocolo);
         if (!protocolo) {
-          return { ok: true, encontrado: false, observacao: 'Protocolo em formato inválido. O formato correto é MNT-AAAA-NNNNNN.' };
+          return { ok: true, encontrado: false, observacao: 'Protocolo em formato inválido. O formato correto é MNT-AAAA-NNNN.' };
         }
         const chamado = await repo.getTicketForRequester(protocolo, phone); // só devolve se for DESTA pessoa
         chamados = chamado ? [chamado] : [];

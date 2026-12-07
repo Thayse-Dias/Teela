@@ -10,12 +10,9 @@ import { createMessageIntake } from './services/message-intake.js';
 import { createToolExecutor } from './services/agent-tools.js';
 import { createAiService } from './services/ai.service.js';
 import { createConversationService } from './services/conversation.service.js';
-<<<<<<< HEAD
 import { createAdminRepository } from './repositories/admin.repository.js';
 import { createAdminAuthService } from './services/admin-auth.service.js';
 import { createAdminRouter } from './routes/admin.routes.js';
-=======
->>>>>>> origin/main
 import { createApp } from './app.js';
 
 const env = loadEnv();
@@ -26,12 +23,11 @@ const repo = createRepository(pool);
 // Montagem das peças (cada uma recebe o que precisa; nenhuma conhece as outras por dentro)
 const whatsapp = createWhatsAppService({ env, logger });
 const intake = createMessageIntake({ repo, logger });
-const executor = createToolExecutor({ repo, logger });
+const executor = createToolExecutor({ repo, logger, confirmarAntes: env.confirmarAntesDeAbrir });
 const ai = createAiService({ client: createOpenAIClient(env), env, executor, logger });
 const rateLimiter = createRateLimiter({ max: env.rateLimit.max, windowSeconds: env.rateLimit.windowSeconds });
 const conversation = createConversationService({ repo, ai, whatsapp, intake, env, logger, rateLimiter });
 
-<<<<<<< HEAD
 // Painel administrativo: só é ligado se ADMIN_SESSION_SECRET estiver no .env
 let adminRouter = null;
 if (env.admin.enabled) {
@@ -43,14 +39,10 @@ if (env.admin.enabled) {
 
 // Toda mensagem válida que chega pelo webhook vai para a conversa
 const app = createApp({ env, logger, repo, onMessage: conversation.handleMessage, adminRouter });
-=======
-// Toda mensagem válida que chega pelo webhook vai para a conversa
-const app = createApp({ env, logger, repo, onMessage: conversation.handleMessage });
->>>>>>> origin/main
 
 const server = app.listen(env.port, () => {
   logger.info(
-    { port: env.port, env: env.nodeEnv, whatsappSimulado: env.whatsapp.simulated, modelo: env.openai.model },
+    { port: env.port, env: env.nodeEnv, whatsappSimulado: env.whatsapp.simulated, modelo: env.openai.model, confirmaAntes: env.confirmarAntesDeAbrir },
     'Teela iniciada',
   );
   if (env.whatsapp.simulated) {

@@ -77,6 +77,19 @@ export function createRepository(pool) {
       await query('insert into messages (session_id, role, content) values ($1, $2, $3)', [sessionId, role, content]);
     },
 
+    /**
+     * O "rascunho" do chamado: os dados que o Teela entendeu e que aguardam o "sim" da pessoa.
+     * Fica guardado na própria conversa (sessão) e some quando a conversa termina.
+     */
+    async getDraft(sessionId) {
+      const r = await query('select draft from sessions where id = $1', [sessionId]);
+      return r.rows[0]?.draft ?? null;
+    },
+
+    async saveDraft(sessionId, rascunho) {
+      await query('update sessions set draft = $2::jsonb where id = $1', [sessionId, rascunho ? JSON.stringify(rascunho) : null]);
+    },
+
     /** Grava o chamado. O protocolo é gerado pelo próprio banco. */
     async createTicket({ phone, categoria, prioridade, motivoPrioridade, local, equipamento, descricao }) {
       const r = await query(

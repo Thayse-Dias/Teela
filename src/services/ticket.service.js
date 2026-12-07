@@ -8,12 +8,13 @@ import {
 } from '../config/business-rules.js';
 import { normalize, matchesKeyword, truncate } from '../utils/text.js';
 
-export const PROTOCOL_REGEX = /MNT-\d{4}-\d{6}/i;
+// MNT-2026-1247: ano e número sequencial (4 dígitos ou mais; os antigos de 6 dígitos continuam valendo)
+export const PROTOCOL_REGEX = /MNT-\d{4}-\d{4,}/i;
 
 // Valores "de enchimento" que a IA poderia usar para escapar de perguntar. Tratamos como "não informado".
 const ENCHIMENTOS = new Set(['nao informado', 'n/a', 'na', 'desconhecido', 'nao sei', 'indefinido', 'null', 'undefined', '-', '?']);
 
-/** Acha um protocolo dentro de um texto: "como está o mnt-2026-000012?" -> "MNT-2026-000012" */
+/** Acha um protocolo dentro de um texto: "como está o mnt-2026-1247?" -> "MNT-2026-1247" */
 export function extractProtocol(texto) {
   const m = String(texto ?? '').match(PROTOCOL_REGEX);
   return m ? m[0].toUpperCase() : null;
@@ -67,18 +68,40 @@ export function validateTicketInput(entrada) {
   };
 }
 
+/**
+ * Valida, calcula a prioridade pelas regras e GRAVA o chamado no banco.
+ * É o único lugar que cria chamados de conversa: tanto o registro imediato quanto a confirmação passam por aqui.
+ * Se o banco falhar, o erro sobe para quem chamou tratar.
+ */
+export async function registrarChamado({ repo, phone, dados }) {
+  const v = validateTicketInput(dados);
+  if (!v.ok) return { ok: false, missing: v.missing };
+
+  const { prioridade, motivo } = suggestPriority(v.value);
+  const chamado = await repo.createTicket({ phone, ...v.value, prioridade, motivoPrioridade: motivo });
+  return { ok: true, chamado };
+}
+
+/** "Entendi! … Está correto?": a pergunta de confirmação, montada pelo SISTEMA a partir dos dados do rascunho. */
+export function formatDraftPrompt(dados) {
+  return [
+    'Entendi! Vou abrir um chamado de manutenção.',
+    'Preciso apenas confirmar:',
+    '',
+    `📍 Local: ${dados.local}`,
+    `⚙️ Equipamento: ${dados.equipamento}`,
+    '',
+    'Está correto? Responda *sim* para registrar, ou me diga o que corrigir.',
+  ].join('\n');
+}
+
 /** A confirmação enviada ao solicitante. É montada pelo SISTEMA, só depois de gravar no banco. */
 export function formatConfirmation(chamado) {
   return [
-    '✅ *Chamado registrado com sucesso!*',
+    '✅ *Seu chamado foi registrado com sucesso!*',
     `Protocolo: *${chamado.protocol}*`,
-    `Categoria: ${chamado.category}`,
-    `Local: ${chamado.location}`,
-    `Equipamento: ${chamado.equipment}`,
-    `Descrição: ${chamado.description}`,
-    `Prioridade sugerida: ${PRIORITY_LABELS[chamado.priority] ?? chamado.priority} (conforme as regras da empresa; a equipe pode reavaliar)`,
     '',
-    'Guarde o número do protocolo. Para acompanhar, envie: *status* seguido do protocolo.',
+    'Para acompanhar, envie: *status* seguido do protocolo.',
   ].join('\n');
 }
 

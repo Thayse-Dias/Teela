@@ -40,6 +40,14 @@ try {
   assert.deepEqual(historico.map((m) => m.role), ['user', 'assistant']);
   console.log('✔ sessão reaproveitada e histórico gravado na ordem certa');
 
+  // Rascunho do chamado (aguardando o "sim" da pessoa)
+  assert.equal(await repo.getDraft(s1.id), null);
+  await repo.saveDraft(s1.id, { local: 'Quarto 305', equipamento: 'Ar-condicionado' });
+  assert.deepEqual(await repo.getDraft(s1.id), { local: 'Quarto 305', equipamento: 'Ar-condicionado' });
+  await repo.saveDraft(s1.id, null);
+  assert.equal(await repo.getDraft(s1.id), null);
+  console.log('✔ rascunho do chamado: guardar, ler e apagar');
+
   await repo.closeSession(s1.id);
   const s3 = await repo.getOrCreateSession(FONE_TESTE, 120);
   assert.notEqual(s3.id, s1.id);
@@ -49,7 +57,7 @@ try {
     phone: FONE_TESTE, categoria: 'Climatização', prioridade: 'media', motivoPrioridade: 'teste',
     local: 'Sala de reuniões', equipamento: 'Ar-condicionado', descricao: 'Não gela',
   });
-  assert.match(chamado.protocol, /^MNT-\d{4}-\d{6}$/);
+  assert.match(chamado.protocol, /^MNT-\d{4}-\d{4,}$/);
   assert.equal(chamado.status, 'aberto');
   console.log(`✔ chamado gravado com protocolo gerado pelo banco (${chamado.protocol})`);
 

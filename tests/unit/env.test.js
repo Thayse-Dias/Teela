@@ -68,7 +68,6 @@ describe('loadEnv', () => {
     expect(env.sessionTtlMinutes).toBe(120);
     expect(env.rateLimit.max).toBe(20);
   });
-<<<<<<< HEAD
 
   it('o painel só liga quando existe ADMIN_SESSION_SECRET', () => {
     expect(loadEnv(OBRIGATORIAS).admin.enabled).toBe(false);
@@ -90,6 +89,14 @@ describe('loadEnv', () => {
     });
     expect(env.admin.secureCookie).toBe(true);
   });
-=======
->>>>>>> origin/main
+
+  it('por padrão, o Teela pede confirmação antes de abrir o chamado', () => {
+    expect(loadEnv(OBRIGATORIAS).confirmarAntesDeAbrir).toBe(true);
+  });
+
+  it('CONFIRMAR_ANTES_DE_ABRIR=false desliga a confirmação (registro imediato)', () => {
+    expect(loadEnv({ ...OBRIGATORIAS, CONFIRMAR_ANTES_DE_ABRIR: 'false' }).confirmarAntesDeAbrir).toBe(false);
+    expect(loadEnv({ ...OBRIGATORIAS, CONFIRMAR_ANTES_DE_ABRIR: '0' }).confirmarAntesDeAbrir).toBe(false);
+    expect(loadEnv({ ...OBRIGATORIAS, CONFIRMAR_ANTES_DE_ABRIR: 'true' }).confirmarAntesDeAbrir).toBe(true);
+  });
 });

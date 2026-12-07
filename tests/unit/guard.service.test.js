@@ -9,6 +9,11 @@ describe('guardModelText: a barreira de saída', () => {
     expect(r).toMatchObject({ replaced: true, reason: 'protocolo_inventado', text: FALLBACK_NAO_VERIFICADO });
   });
 
+  it('bloqueia protocolo inventado também no formato novo (4 dígitos)', () => {
+    const r = guardModelText('Seu chamado é o MNT-2026-1247!', turno());
+    expect(r).toMatchObject({ replaced: true, reason: 'protocolo_inventado' });
+  });
+
   it('bloqueia "registrei" quando nenhum chamado foi gravado', () => {
     for (const texto of ['Pronto, registrei seu chamado.', 'O chamado foi registrado com sucesso', 'Já está aberto, fique tranquilo']) {
       expect(guardModelText(texto, turno()).replaced).toBe(true);

@@ -73,6 +73,32 @@ describe('abrir_chamado', () => {
   });
 });
 
+describe('abrir_chamado com confirmação (fluxo da imagem)', () => {
+  function prepararComConfirmacao() {
+    const repo = criarRepoEmMemoria();
+    const executor = createToolExecutor({ repo, logger: loggerSilencioso, confirmarAntes: true });
+    return { repo, executor, turn: createTurnState() };
+  }
+
+  it('NÃO grava: guarda um rascunho e avisa a IA que ainda não foi registrado', async () => {
+    const { executor, repo, turn } = prepararComConfirmacao();
+    const r = await executor.execute('abrir_chamado', completo, { phone: ANA, turn });
+    expect(r).toMatchObject({ ok: true, aguardando_confirmacao: true });
+    expect(r.instrucao).toMatch(/AINDA NÃO/);
+    expect(r).not.toHaveProperty('protocolo');
+    expect(repo.chamados).toHaveLength(0);
+    expect(turn.chamadosCriados).toBe(0);
+    expect(turn.rascunho).toMatchObject({ local: 'Sala de reuniões', equipamento: 'Ar-condicionado' });
+  });
+
+  it('faltando dados, continua perguntando (nem rascunho existe)', async () => {
+    const { executor, turn } = prepararComConfirmacao();
+    const r = await executor.execute('abrir_chamado', { ...completo, local: '' }, { phone: ANA, turn });
+    expect(r).toMatchObject({ ok: false, erro: 'campos_faltando' });
+    expect(turn.rascunho).toBeNull();
+  });
+});
+
 describe('consultar_chamado', () => {
   async function comChamadoDaAna() {
     const ctx = preparar();
@@ -113,7 +139,7 @@ describe('consultar_chamado', () => {
     const { executor, turn } = await comChamadoDaAna();
     const r = await executor.execute('consultar_chamado', { protocolo: 'abc123' }, { phone: ANA, turn });
     expect(r.encontrado).toBe(false);
-    expect(r.observacao).toMatch(/MNT-AAAA-NNNNNN/);
+    expect(r.observacao).toMatch(/MNT-AAAA-NNNN/);
   });
 });
 
