@@ -17,6 +17,36 @@ describe('detectEmergency: situações de risco são detectadas', () => {
   });
 });
 
+describe('detectEmergency: variações reais que antes passavam em branco', () => {
+  it.each([
+    ['A tomada está dando choque', 'eletrico'],
+    ['O interruptor do quarto 12 está dando choque', 'eletrico'],
+    ['a maçaneta da porta dá choque', 'eletrico'],
+    ['senti um choque ao ligar o chuveiro', 'eletrico'],
+    ['o hóspede foi eletrocutado', 'eletrico'],
+    ['houve uma eletrocussão na lavanderia', 'eletrico'],
+    ['estou sentindo cheiro forte de gás na cozinha', 'gas'],
+    ['tem um cheiro de gás no corredor', 'gas'],
+    ['está vazando gás na lavanderia', 'gas'],
+    ['vazamento na tubulação de gás', 'gas'],
+  ])('"%s" -> %s', (texto, tipo) => {
+    expect(detectEmergency(texto)?.type).toBe(tipo);
+  });
+});
+
+describe('detectEmergency: decisão de projeto, em caso de dúvida o sistema ALERTA', () => {
+  // O detector não interpreta negação, pergunta nem passado: um falso alarme custa uma mensagem a mais,
+  // um risco real ignorado pode custar uma vida. Se um dia isso mudar, estes testes devem ser reavaliados de propósito.
+  it.each([
+    'Não houve choque, só uma tomada frouxa.',
+    'Como evitar choque elétrico?',
+    'Ontem alguém levou um choque.',
+    'choque térmico no vidro da janela',
+  ])('"%s" também alerta', (texto) => {
+    expect(detectEmergency(texto)?.type).toBe('eletrico');
+  });
+});
+
 describe('detectEmergency: pedidos comuns NÃO disparam alarme', () => {
   it.each([
     'O ar-condicionado da sala de reuniões não liga',
@@ -24,6 +54,9 @@ describe('detectEmergency: pedidos comuns NÃO disparam alarme', () => {
     'preciso trocar uma lâmpada queimada',
     'o fogão industrial da cozinha precisa de revisão',
     'qual o horário da manutenção?',
+    'a tomada do quarto 305 está frouxa',
+    'o botijão de gás da cozinha está acabando',
+    'precisamos trocar o gás do fogão',
   ])('"%s"', (texto) => {
     expect(detectEmergency(texto)).toBeNull();
   });

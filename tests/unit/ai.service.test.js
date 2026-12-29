@@ -52,23 +52,23 @@ describe('respond: conversa com a IA', () => {
     const r = await ai.respond({ phone: ANA, history: [], userText: 'torneira vazando no banheiro 2' });
 
     expect(repo.chamados).toHaveLength(1);
-    expect(repo.chamados[0]).toMatchObject({ requesterPhone: ANA, priority: 'alta' }); // regra: vazamento
+    expect(repo.chamados[0]).toMatchObject({ requesterPhone: ANA, priority: 'alta' });
     expect(r.turn.chamadosCriados).toBe(1);
 
-    // a 2ª chamada à IA carrega o resultado da ferramenta
     expect(client.requests).toHaveLength(2);
-    const ultimo = client.requests[1].input.at(-1);
-    expect(ultimo.type).toBe('function_call_output');
-    expect(JSON.parse(ultimo.output)).toMatchObject({ ok: true, protocolo: 'MNT-2026-000001' });
+    const ultimo = client.requests[1].messages.at(-1);
+    expect(ultimo.role).toBe('tool');
+    expect(ultimo.tool_call_id).toBeTruthy();
+    expect(JSON.parse(ultimo.content)).toMatchObject({ ok: true, protocolo: 'MNT-2026-000001' });
   });
 
-  it('envia as regras, as duas ferramentas e pede para a OpenAI não guardar a conversa', async () => {
+  it('envia as regras, as duas ferramentas e o modelo configurado', async () => {
     const { ai, client } = montar([dizer('oi')]);
     await ai.respond({ phone: ANA, history: [], userText: 'oi' });
     const req = client.requests[0];
-    expect(req.instructions).toMatch(/Teela/);
-    expect(req.tools.map((t) => t.name)).toEqual(['abrir_chamado', 'consultar_chamado']);
-    expect(req.store).toBe(false);
+    expect(req.messages[0].role).toBe('system');
+    expect(req.messages[0].content).toMatch(/Teela/);
+    expect(req.tools.map((t) => t.function.name)).toEqual(['abrir_chamado', 'consultar_chamado']);
     expect(req.model).toBe('gpt-4o-mini');
   });
 
@@ -79,11 +79,19 @@ describe('respond: conversa com a IA', () => {
       { role: 'assistant', content: 'Qual o local?' },
     ];
     await ai.respond({ phone: ANA, history, userText: 'sala 3' });
-    expect(client.requests[0].input.map((i) => i.content)).toEqual(['ar quebrado', 'Qual o local?', 'sala 3']);
+    expect(client.requests[0].messages.slice(1).map((i) => i.content)).toEqual(['ar quebrado', 'Qual o local?', 'sala 3']);
   });
 
   it('se a IA mandar argumentos quebrados, o sistema não cai e trata como dados faltando', async () => {
-    const quebrado = { output: [{ type: 'function_call', call_id: 'c1', name: 'abrir_chamado', arguments: '{isso não é json' }], output_text: '' };
+    const quebrado = {
+      choices: [{
+        message: {
+          role: 'assistant',
+          content: null,
+          tool_calls: [{ id: 'c1', type: 'function', function: { name: 'abrir_chamado', arguments: '{isso não é json' } }],
+        },
+      }],
+    };
     const { ai, repo } = montar([quebrado, dizer('Pode me dar mais detalhes?')]);
     const r = await ai.respond({ phone: ANA, history: [], userText: 'oi' });
     expect(repo.chamados).toHaveLength(0);
@@ -108,5 +116,32 @@ describe('respond: conversa com a IA', () => {
   it('se a OpenAI estiver fora do ar, o erro sobe para quem chamou tratar (a conversa mostra uma mensagem educada)', async () => {
     const { ai } = montar([new Error('503 Service Unavailable')]);
     await expect(ai.respond({ phone: ANA, history: [], userText: 'oi' })).rejects.toThrow(/503/);
+  });
+
+  it('resposta da OpenAI sem "output" nem texto: devolve texto vazio, sem quebrar', async () => {
+    const { ai } = montar([{}]);
+    const r = await ai.respond({ phone: ANA, history: [], userText: 'oi' });
+    expect(r).toMatchObject({ text: '', excedeu: false });
+    expect(r.turn.chamadosCriados).toBe(0);
+  });
+
+  it('pedido de ferramenta com argumentos vazios é tratado como "sem dados" (não grava nada)', async () => {
+    const semArgumentos = {
+      choices: [{
+        message: {
+          role: 'assistant',
+          content: null,
+          tool_calls: [{ id: 'c1', type: 'function', function: { name: 'abrir_chamado', arguments: '' } }],
+        },
+      }],
+    };
+    const { ai, repo, client } = montar([semArgumentos, dizer('Qual é o local?')]);
+    const r = await ai.respond({ phone: ANA, history: [], userText: 'ar quebrado' });
+    expect(repo.chamados).toHaveLength(0);
+    const ultimo = client.requests[1].messages.at(-1);
+    expect(ultimo.role).toBe('tool');
+    expect(ultimo.tool_call_id).toBe('c1');
+    expect(JSON.parse(ultimo.content)).toMatchObject({ ok: false, erro: 'campos_faltando' });
+    expect(r.text).toMatch(/local/i);
   });
 });

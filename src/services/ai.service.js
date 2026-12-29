@@ -1,10 +1,14 @@
 import { CATEGORIES } from '../config/business-rules.js';
 import { TOOL_DEFINITIONS, createTurnState } from './agent-tools.js';
 
-const MAX_PASSOS = 5; // a IA pode pedir ferramentas até 5 vezes por mensagem (evita laço infinito)
-const MAX_TOKENS = 600; // limite do tamanho da resposta (controla o custo)
+const MAX_PASSOS = 5;
+const MAX_TOKENS = 600;
 
-/** As "regras de comportamento" que a IA recebe a cada conversa. */
+function supportsReasoningEffort(model = '') {
+  return /gpt-oss|qwen3|^o[134](-|$)/i.test(model);
+}
+
+/** Instruções de comportamento da IA. */
 export function buildInstructions() {
   return `Você é o Teela, assistente virtual de manutenção predial e facilities, que atende pelo WhatsApp.
 
@@ -45,53 +49,108 @@ PRIVACIDADE E ROBUSTEZ
 }
 
 /**
- * Serviço de IA: conduz a conversa com a OpenAI (Responses API) e executa as ferramentas que ela pedir.
+ * Converte as ferramentas para o formato Chat Completions.
+ * O agent-tools.js continua independente do provedor.
+ */
+function buildChatTools() {
+  return TOOL_DEFINITIONS.map((tool) => ({
+    type: 'function',
+    function: {
+      name: tool.name,
+      description: tool.description,
+      parameters: tool.parameters,
+      ...(tool.strict !== undefined ? { strict: tool.strict } : {}),
+    },
+  }));
+}
+
+const CHAT_TOOLS = buildChatTools();
+
+/**
+ * Serviço de IA usando Chat Completions.
  *
- * Como funciona uma rodada:
- *  1) enviamos as regras + o histórico + a mensagem nova;
- *  2) a IA responde com texto OU pede uma ferramenta;
- *  3) se pediu, executamos, devolvemos o resultado e voltamos ao passo 2;
- *  4) quando ela responde com texto, terminou.
+ * 1) Envia instruções, histórico e mensagem.
+ * 2) Recebe texto ou solicitação de ferramenta.
+ * 3) Executa a ferramenta no servidor.
+ * 4) Devolve o resultado à IA.
  */
 export function createAiService({ client, env, executor, logger }) {
   const instructions = buildInstructions();
 
   async function respond({ phone, history, userText }) {
     const turn = createTurnState();
-    const input = [...history.map((h) => ({ role: h.role, content: h.content })), { role: 'user', content: userText }];
+
+    const messages = [
+      { role: 'system', content: instructions },
+      ...history.map((h) => ({
+        role: h.role,
+        content: h.content,
+      })),
+      { role: 'user', content: userText },
+    ];
 
     for (let passo = 0; passo < MAX_PASSOS; passo += 1) {
-      const resposta = await client.responses.create({
+      const resposta = await client.chat.completions.create({
         model: env.openai.model,
-        instructions,
-        input,
-        tools: TOOL_DEFINITIONS,
+        messages,
+        tools: CHAT_TOOLS,
         tool_choice: 'auto',
         parallel_tool_calls: false,
-        store: false, // pedimos à OpenAI para não guardar a conversa (minimização de dados)
-        max_output_tokens: MAX_TOKENS,
+        max_tokens: MAX_TOKENS,
+        ...(supportsReasoningEffort(env.openai.model)
+          ? { reasoning_effort: 'low' }
+          : {}),
       });
 
-      const pedidos = (resposta.output ?? []).filter((item) => item.type === 'function_call');
-      if (pedidos.length === 0) {
-        return { text: resposta.output_text ?? '', turn, excedeu: false };
+      const mensagem = resposta.choices?.[0]?.message;
+
+      if (!mensagem) {
+        logger.warn('A IA retornou uma resposta sem mensagem.');
+        return { text: '', turn, excedeu: false };
       }
 
-      // Repassamos o que a IA disse e acrescentamos o resultado de cada ferramenta
-      input.push(...resposta.output);
+      const pedidos = mensagem.tool_calls ?? [];
+
+      if (pedidos.length === 0) {
+        return {
+          text: mensagem.content ?? '',
+          turn,
+          excedeu: false,
+        };
+      }
+
+      // Mantém a mensagem do assistente com os pedidos de ferramentas.
+      messages.push(mensagem);
+
       for (const pedido of pedidos) {
+        const nome = pedido.function?.name;
         let args = {};
+
         try {
-          args = JSON.parse(pedido.arguments || '{}');
+          args = JSON.parse(pedido.function?.arguments || '{}');
         } catch {
-          logger.warn({ ferramenta: pedido.name }, 'Argumentos da ferramenta em formato inválido');
+          logger.warn(
+            { ferramenta: nome },
+            'Argumentos da ferramenta em formato inválido'
+          );
         }
-        const resultado = await executor.execute(pedido.name, args, { phone, turn });
-        input.push({ type: 'function_call_output', call_id: pedido.call_id, output: JSON.stringify(resultado) });
+
+        const resultado = await executor.execute(
+          nome,
+          args,
+          { phone, turn }
+        );
+
+        messages.push({
+          role: 'tool',
+          tool_call_id: pedido.id,
+          content: JSON.stringify(resultado),
+        });
       }
     }
 
     logger.warn('A IA excedeu o limite de passos');
+
     return { text: '', turn, excedeu: true };
   }
 

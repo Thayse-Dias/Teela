@@ -4,9 +4,13 @@
   "description": "Assistente Inteligente de Gestão de Manutenção",
   "main": "src/server.js",
   "type": "module",
+  "engines": {
+    "node": ">=20.19.0"
+  },
   "scripts": {
     "dev": "node --watch src/server.js",
     "start": "node src/server.js",
+    "chat": "node scripts/chat.js",
     "simulate": "node scripts/simulate-message.js",
     "db:test": "node scripts/test-db.js",
     "db:migrate": "node scripts/migrate.js",
@@ -14,14 +18,10 @@
     "ai:test": "node scripts/test-openai.js",
     "admin:create": "node scripts/create-admin.js",
     "test": "vitest run",
+    "test:watch": "vitest",
     "test:coverage": "vitest run --coverage"
   },
-  "keywords": [
-    "inteligencia-artificial",
-    "manutencao",
-    "whatsapp",
-    "automacao"
-  ],
+  "keywords": ["inteligencia-artificial", "manutencao", "whatsapp", "automacao"],
   "author": "Thayse Dias",
   "license": "MIT",
   "dependencies": {

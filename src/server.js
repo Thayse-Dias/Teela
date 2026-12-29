@@ -17,8 +17,12 @@ import { createApp } from './app.js';
 
 const env = loadEnv();
 const logger = createLogger({ level: env.logLevel });
-const pool = createPool(env);
+const pool = createPool(env, { logger });
 const repo = createRepository(pool);
+
+if (env.nodeEnv === 'production' && env.database.ssl && !env.database.sslCaPath) {
+  logger.warn('Conexão com o banco SEM conferir o certificado do servidor. Defina DATABASE_SSL_CA_PATH (veja o README).');
+}
 
 // Montagem das peças (cada uma recebe o que precisa; nenhuma conhece as outras por dentro)
 const whatsapp = createWhatsAppService({ env, logger });

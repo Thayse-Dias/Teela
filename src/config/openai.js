@@ -1,10 +1,27 @@
+
 import OpenAI from 'openai';
 
 /**
- * Cria o "cliente" da OpenAI: o objeto que sabe conversar com a IA.
- * timeout: desiste se a OpenAI não responder em 30 segundos.
- * maxRetries: se a OpenAI der um erro passageiro, tenta de novo até 2 vezes.
+ * Cria o cliente de IA.
+ *
+ * Permite utilizar a OpenAI ou provedores compatíveis,
+ * como a Groq, por meio do SDK oficial da OpenAI.
+ *
+ * @param {object} env - Configurações do provedor de IA.
+ * @returns {OpenAI} Cliente configurado.
  */
 export function createOpenAIClient(env) {
-  return new OpenAI({ apiKey: env.openai.apiKey, timeout: 30_000, maxRetries: 2 });
+  if (!env?.openai?.apiKey) {
+    throw new Error('Chave da API de IA não configurada.');
+  }
+
+  const configuration = {
+    apiKey: env.openai.apiKey,
+  };
+
+  if (env.openai.baseURL) {
+    configuration.baseURL = env.openai.baseURL;
+  }
+
+  return new OpenAI(configuration);
 }

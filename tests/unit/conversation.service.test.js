@@ -65,7 +65,7 @@ describe('abrir chamado', () => {
     await s.conversation.handleMessage(msg(ANA, 'o ar condicionado parou'));
     await s.conversation.handleMessage(msg(ANA, 'sala de reuniões do 2º andar'));
 
-    expect(s.client.requests[1].input.map((i) => i.content)).toEqual(['o ar condicionado parou', 'Qual o local?', 'sala de reuniões do 2º andar']);
+    expect(s.client.requests[1].messages.slice(1).map((i) => i.content)).toEqual(['o ar condicionado parou', 'Qual o local?', 'sala de reuniões do 2º andar']);
     expect(s.repo.estado.sessoes[0].encerrada).toBe(true); // assunto encerrado
   });
 
@@ -282,7 +282,7 @@ describe('consulta e privacidade', () => {
     await s.conversation.handleMessage(msg(ANA, 'ar quebrado na sala de reuniões'));
     await s.conversation.handleMessage(msg(ANA, 'status MNT-2026-000001'));
     expect(ultima(s, ANA)).toContain('MNT-2026-000001');
-    const resultadoDaFerramenta = JSON.parse(s.client.requests[3].input.at(-1).output);
+    const resultadoDaFerramenta = JSON.parse(s.client.requests[3].messages.at(-1).content);
     expect(resultadoDaFerramenta.encontrado).toBe(true);
     expect(JSON.stringify(resultadoDaFerramenta)).not.toContain(ANA);
   });
@@ -292,8 +292,8 @@ describe('consulta e privacidade', () => {
     await s.conversation.handleMessage(msg(ANA, 'ar quebrado na sala de reuniões'));
     await s.conversation.handleMessage(msg(BRUNO, 'status MNT-2026-000001'));
 
-    expect(JSON.parse(s.client.requests[3].input.at(-1).output).encontrado).toBe(false);
-    expect(JSON.stringify(s.client.requests[2].input)).not.toContain('ar quebrado'); // histórico da Ana não vai para o Bruno
+    expect(JSON.parse(s.client.requests[3].messages.at(-1).content).encontrado).toBe(false);
+    expect(JSON.stringify(s.client.requests[2].messages)).not.toContain('ar quebrado'); // histórico da Ana não vai para o Bruno
   });
 
   it('LGPD: os logs não contêm o texto das mensagens nem o telefone completo', async () => {

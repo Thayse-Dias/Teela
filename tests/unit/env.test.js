@@ -1,16 +1,20 @@
 import { describe, it, expect } from 'vitest';
 import { loadEnv } from '../../src/config/env.js';
 
-const OBRIGATORIAS = {
-  OPENAI_API_KEY: 'sk-teste',
+const BASE = {
   DATABASE_URL: 'postgres://teste',
   WHATSAPP_VERIFY_TOKEN: 'token',
   WHATSAPP_APP_SECRET: 'segredo',
 };
 
+const OBRIGATORIAS = {
+  OPENAI_API_KEY: 'sk-teste',
+  ...BASE,
+};
+
 describe('loadEnv', () => {
   it('falha informando quais variáveis estão ausentes', () => {
-    expect(() => loadEnv({})).toThrow(/OPENAI_API_KEY, DATABASE_URL, WHATSAPP_VERIFY_TOKEN, WHATSAPP_APP_SECRET/);
+    expect(() => loadEnv({})).toThrow(/DATABASE_URL, WHATSAPP_VERIFY_TOKEN, WHATSAPP_APP_SECRET, OPENAI_API_KEY/);
   });
 
   it('falha se faltar só uma', () => {
@@ -23,11 +27,43 @@ describe('loadEnv', () => {
     expect(env.port).toBe(3000);
     expect(env.nodeEnv).toBe('development');
     expect(env.logLevel).toBe('info');
+    expect(env.aiProvider).toBe('openai');
     expect(env.openai.model).toBe('gpt-4o-mini');
+    expect(env.openai.baseURL).toBeUndefined();
     expect(env.whatsapp.verifyToken).toBe('token');
     expect(env.database.ssl).toBe(false);
     expect(env.sessionTtlMinutes).toBe(120);
     expect(env.rateLimit).toEqual({ max: 20, windowSeconds: 600 });
+  });
+
+  it('detecta Groq automaticamente quando GROQ_API_KEY é informada', () => {
+    const env = loadEnv({ ...BASE, GROQ_API_KEY: 'gsk-teste' });
+    expect(env.aiProvider).toBe('groq');
+    expect(env.openai).toEqual({
+      apiKey: 'gsk-teste',
+      model: 'openai/gpt-oss-120b',
+      baseURL: 'https://api.groq.com/openai/v1',
+    });
+  });
+
+  it('respeita GROQ_MODEL e ignora string vazia', () => {
+    expect(loadEnv({ ...BASE, GROQ_API_KEY: 'gsk-teste', GROQ_MODEL: 'llama-3.3-70b-versatile' }).openai.model).toBe('llama-3.3-70b-versatile');
+    expect(loadEnv({ ...BASE, GROQ_API_KEY: 'gsk-teste', GROQ_MODEL: '' }).openai.model).toBe('openai/gpt-oss-120b');
+  });
+
+  it('AI_PROVIDER=groq exige GROQ_API_KEY', () => {
+    expect(() => loadEnv({ ...OBRIGATORIAS, AI_PROVIDER: 'groq' })).toThrow(/GROQ_API_KEY/);
+  });
+
+  it('AI_PROVIDER=openai ignora GROQ_API_KEY presente', () => {
+    const env = loadEnv({ ...OBRIGATORIAS, GROQ_API_KEY: 'gsk-teste', AI_PROVIDER: 'openai' });
+    expect(env.aiProvider).toBe('openai');
+    expect(env.openai.model).toBe('gpt-4o-mini');
+    expect(env.openai.baseURL).toBeUndefined();
+  });
+
+  it('recusa AI_PROVIDER inválido', () => {
+    expect(() => loadEnv({ ...OBRIGATORIAS, AI_PROVIDER: 'outro' })).toThrow(/AI_PROVIDER deve ser "groq" ou "openai"/);
   });
 
   it('ativa o SSL do banco quando DATABASE_SSL=true', () => {
@@ -98,5 +134,10 @@ describe('loadEnv', () => {
     expect(loadEnv({ ...OBRIGATORIAS, CONFIRMAR_ANTES_DE_ABRIR: 'false' }).confirmarAntesDeAbrir).toBe(false);
     expect(loadEnv({ ...OBRIGATORIAS, CONFIRMAR_ANTES_DE_ABRIR: '0' }).confirmarAntesDeAbrir).toBe(false);
     expect(loadEnv({ ...OBRIGATORIAS, CONFIRMAR_ANTES_DE_ABRIR: 'true' }).confirmarAntesDeAbrir).toBe(true);
+  });
+
+  it('o certificado (CA) do banco é opcional', () => {
+    expect(loadEnv(OBRIGATORIAS).database.sslCaPath).toBeNull();
+    expect(loadEnv({ ...OBRIGATORIAS, DATABASE_SSL_CA_PATH: './certs/ca.crt' }).database.sslCaPath).toBe('./certs/ca.crt');
   });
 });

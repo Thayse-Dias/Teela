@@ -1,48 +1,58 @@
 
 // Uso: npm run ai:test
-// Faz uma pergunta curta à OpenAI para validar a chave e o modelo.
+// Testa a chave e o modelo da Groq.
 
 import 'dotenv/config';
-import { validateEnv } from '../src/config/env.js';
 import { createOpenAIClient } from '../src/config/openai.js';
 
-validateEnv(['OPENAI_API_KEY']);
+const apiKey = process.env.GROQ_API_KEY;
+const model = process.env.GROQ_MODEL ?? 'openai/gpt-oss-120b';
+
+if (!apiKey) {
+  console.error('✖ Variável GROQ_API_KEY não encontrada no ambiente.');
+  process.exit(1);
+}
 
 const env = {
   openai: {
-    apiKey: process.env.OPENAI_API_KEY,
-    model: process.env.OPENAI_MODEL ?? 'gpt-4o-mini',
+    apiKey,
+    model,
+    baseURL: 'https://api.groq.com/openai/v1',
   },
 };
 
 const client = createOpenAIClient(env);
 
 try {
-  const r = await client.responses.create({
-    model: env.openai.model,
-    input: 'Responda apenas com a palavra: OK',
-    max_output_tokens: 20,
-    store: false,
+  const r = await client.chat.completions.create({
+    model,
+    messages: [
+      {
+        role: 'user',
+        content: 'Responda apenas com a palavra OK. Não explique.',
+      },
+    ],
+    max_tokens: 300,
+    reasoning_effort: 'low',
   });
 
-  console.log('✔ A OpenAI respondeu!');
-  console.log('  Modelo:', env.openai.model);
-  console.log('  Resposta:', r.output_text);
-  console.log('  Tokens usados:', r.usage?.total_tokens ?? '(não informado)');
-} catch (erro) {
-  console.error('✖ A chamada à OpenAI falhou.');
+  const resposta = r.choices?.[0]?.message?.content;
 
-  if (erro.status === 401) {
-    console.error('  Motivo: chave inválida (OPENAI_API_KEY).');
-  } else if (erro.status === 404) {
-    console.error(`  Motivo: modelo "${env.openai.model}" não encontrado ou indisponível.`);
-  } else if (erro.status === 429) {
-    console.error('  Motivo: limite de uso ou crédito insuficiente.');
-  } else if (!erro.status) {
-    console.error('  Motivo: falha de conexão com a OpenAI.');
-  } else {
-    console.error('  Motivo:', erro.status, erro.message);
+  console.log('✔ A GROQ respondeu!');
+  console.log('  Modelo:', model);
+  console.log('  Resposta:', resposta || '(resposta vazia)');
+  console.log(
+    '  Tokens usados:',
+    r.usage?.total_tokens ?? '(não informado)'
+  );
+
+  if (!resposta?.trim()) {
+    console.error('✖ O modelo não retornou texto.');
+    process.exitCode = 1;
   }
-
+} catch (erro) {
+  console.error('✖ A chamada à GROQ falhou.');
+  console.error('  Status:', erro.status ?? 'não informado');
+  console.error('  Motivo:', erro.message);
   process.exitCode = 1;
 }

@@ -86,9 +86,10 @@ export const EMERGENCY_RULES = [
     type: 'eletrico',
     category: 'Elétrica',
     keywords: [
-      'choque eletrico', 'levei choque', 'levei um choque', 'levou choque', 'levou um choque', 'tomou choque',
-      'tomou um choque', 'tomando choque', 'choque na tomada', 'choque no', 'choque ao', 'fio exposto',
-      'fios expostos', 'fio descascado', 'faisca', 'faiscando', 'curto circuito', 'curto-circuito',
+      // "choque" cobre: levei choque, dando choque, dá choque, senti um choque, choque na tomada...
+      // (também dispara em "choque térmico": preferimos um alarme falso a deixar passar um risco real)
+      'choque', 'eletrocut', 'eletrocuss',
+      'fio exposto', 'fios expostos', 'fio descascado', 'faisca', 'faiscando', 'curto circuito', 'curto-circuito',
       'cheiro de queimado', 'tomada derretida', 'tomada queimando', 'quadro de luz pegando fogo',
       'agua no quadro', 'agua caindo no quadro',
     ],
@@ -101,7 +102,8 @@ export const EMERGENCY_RULES = [
   {
     type: 'gas',
     category: 'Outros',
-    keywords: ['cheiro de gas', 'vazamento de gas', 'gas vazando', 'gas escapando', 'vazando gas'],
+    // "+" = todas as partes, em qualquer ordem: "cheiro + gas" pega "estou sentindo um cheiro forte de gás"
+    keywords: ['cheiro + gas', 'vazamento + gas', 'vazando + gas', 'gas + vazando', 'gas + escapando'],
   },
   {
     type: 'vida',
