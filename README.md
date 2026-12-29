@@ -1,3 +1,5 @@
+[![CI](https://github.com/Thayse-Dias/Teela/actions/workflows/ci.yml/badge.svg)](https://github.com/Thayse-Dias/Teela/actions/workflows/ci.yml)
+
 # Teela — Assistente Inteligente de Gestão de Manutenção
 
 **Inteligência artificial aplicada à gestão de manutenção.**
@@ -26,7 +28,9 @@ Empresas que possuem operações e equipes de manutenção, especialmente nos se
 O Teela está sendo desenvolvido inicialmente como projeto de portfólio, com perspectiva de evolução para um produto comercial destinado a empresas que desejam modernizar seus processos de gestão de manutenção.
 
 **Status:** MVP em desenvolvimento.
+
 ---
+
 ### Responsabilidade principal
 
 O Teela tem como responsabilidade principal gerenciar o processo de abertura de chamados de manutenção.
@@ -42,4 +46,5 @@ Por meio de um agente de Inteligência Artificial integrado ao WhatsApp, a solu�
 7. Gerar e informar um protocolo único para acompanhamento.
 
 O objetivo é transformar uma comunicação informal em um registro estruturado, contribuindo para a organização, a rastreabilidade e a eficiência dos processos de manutenção.
+
 ---
