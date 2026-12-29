@@ -36,7 +36,7 @@ const conversation = createConversationService({ repo, ai, whatsapp, intake, env
 let adminRouter = null;
 if (env.admin.enabled) {
   const adminRepo = createAdminRepository(pool);
-  adminRouter = createAdminRouter({ env, adminRepo, authService: createAdminAuthService({ adminRepo }), logger });
+  adminRouter = createAdminRouter({ env, adminRepo, authService: createAdminAuthService({ adminRepo }), repo, logger });
 } else {
   logger.info('Painel administrativo desligado (defina ADMIN_SESSION_SECRET no .env para ligar)');
 }

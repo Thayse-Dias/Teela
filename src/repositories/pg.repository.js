@@ -23,6 +23,15 @@ const paraChamado = (r) =>
     updatedAt: r.updated_at,
   };
 
+const COLUNAS_ATUALIZAVEIS = {
+  status: 'status',
+  priority: 'priority',
+  category: 'category',
+  location: 'location',
+  equipment: 'equipment',
+  description: 'description',
+};
+
 export function createRepository(pool) {
   const query = (texto, parametros) => pool.query(texto, parametros);
 
@@ -113,6 +122,105 @@ export function createRepository(pool) {
     async listTicketsByRequester(phone, limit = 3) {
       const r = await query('select * from tickets where requester_phone = $1 order by id desc limit $2', [phone, limit]);
       return r.rows.map(paraChamado);
+    },
+
+    /** Busca um chamado por ID (uso interno do painel administrativo). */
+    async getTicketById(id) {
+      const r = await query('select * from tickets where id = $1', [id]);
+      return paraChamado(r.rows[0] ?? null);
+    },
+
+    /** Lista chamados para o painel com filtros e paginação. */
+    async listTickets({ status, priority, category, search, limit = 50, offset = 0 } = {}) {
+      const condicoes = [];
+      const parametros = [];
+      const adicionar = (valor) => {
+        parametros.push(valor);
+        return `$${parametros.length}`;
+      };
+
+      if (status) condicoes.push(`status = ${adicionar(status)}`);
+      if (priority) condicoes.push(`priority = ${adicionar(priority)}`);
+      if (category) condicoes.push(`category = ${adicionar(category)}`);
+
+      const termo = String(search ?? '').trim();
+      if (termo) {
+        const escapado = termo.replace(/[\\%_]/g, '\\$&');
+        const p = adicionar(`%${escapado}%`);
+        condicoes.push(
+          `(protocol ilike ${p} escape '\\' or location ilike ${p} escape '\\' or equipment ilike ${p} escape '\\' or description ilike ${p} escape '\\')`,
+        );
+      }
+
+      const where = condicoes.length > 0 ? `where ${condicoes.join(' and ')}` : '';
+      const limiteSeguro = Math.min(Math.max(Number.parseInt(limit, 10) || 50, 1), 100);
+      const offsetSeguro = Math.max(Number.parseInt(offset, 10) || 0, 0);
+
+      const contagem = await query(`select count(*)::int as total from tickets ${where}`, [...parametros]);
+      const total = contagem.rows[0]?.total ?? 0;
+
+      const pLimit = `$${parametros.length + 1}`;
+      const pOffset = `$${parametros.length + 2}`;
+
+      const r = await query(
+        `select * from tickets ${where}
+          order by
+            case when status in ('aberto', 'em_andamento', 'aguardando') then 0 else 1 end,
+            case priority when 'critica' then 0 when 'alta' then 1 when 'media' then 2 else 3 end,
+            id desc
+          limit ${pLimit} offset ${pOffset}`,
+        [...parametros, limiteSeguro, offsetSeguro],
+      );
+
+      return { items: r.rows.map(paraChamado), total, limit: limiteSeguro, offset: offsetSeguro };
+    },
+
+    /** Resumo numérico para os cards do dashboard. */
+    async getTicketSummary() {
+      const r = await query(`
+        select
+          count(*)::int as total,
+          count(*) filter (where status = 'aberto')::int as aberto,
+          count(*) filter (where status = 'em_andamento')::int as em_andamento,
+          count(*) filter (where status = 'aguardando')::int as aguardando,
+          count(*) filter (where status = 'concluido')::int as concluido,
+          count(*) filter (where status = 'cancelado')::int as cancelado,
+          count(*) filter (where priority = 'critica' and status not in ('concluido', 'cancelado'))::int as criticos_abertos,
+          count(*) filter (where priority = 'alta' and status not in ('concluido', 'cancelado'))::int as altas_abertas
+        from tickets
+      `);
+      const row = r.rows[0] ?? {};
+      return {
+        total: row.total ?? 0,
+        byStatus: {
+          aberto: row.aberto ?? 0,
+          em_andamento: row.em_andamento ?? 0,
+          aguardando: row.aguardando ?? 0,
+          concluido: row.concluido ?? 0,
+          cancelado: row.cancelado ?? 0,
+        },
+        criticosAbertos: row.criticos_abertos ?? 0,
+        altasAbertas: row.altas_abertas ?? 0,
+      };
+    },
+
+    /** Atualiza campos permitidos de um chamado (uso do painel por operador/admin). */
+    async updateTicket(id, campos = {}) {
+      const sets = [];
+      const parametros = [id];
+
+      for (const [chave, coluna] of Object.entries(COLUNAS_ATUALIZAVEIS)) {
+        if (campos[chave] !== undefined) {
+          parametros.push(campos[chave]);
+          sets.push(`${coluna} = $${parametros.length}`);
+        }
+      }
+
+      if (sets.length === 0) return this.getTicketById(id);
+
+      sets.push('updated_at = now()');
+      const r = await query(`update tickets set ${sets.join(', ')} where id = $1 returning *`, parametros);
+      return paraChamado(r.rows[0] ?? null);
     },
   };
 }
